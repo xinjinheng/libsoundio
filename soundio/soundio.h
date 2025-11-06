@@ -40,6 +40,11 @@
  * libsoundio is a C library for cross-platform audio input and output. It is
  * suitable for real-time and consumer software.
  *
+ * \section multi_backend_sec Multi-Backend Support
+ *
+ * libsoundio now supports multi-backend协同音频处理引擎 (collaborative audio processing engine)
+ * that allows JACK, PulseAudio, ALSA, CoreAudio, and WASAPI to run simultaneously.
+ *
  * Documentation: soundio.h
  */
 
@@ -325,6 +330,34 @@ struct SoundIoChannelArea {
 };
 
 /// The size of this struct is not part of the API or ABI.
+/// Backend capability flags
+enum SoundIoBackendCapabilities {
+    SoundIoBackendCapNone = 0,
+    SoundIoBackendCapLowLatency = (1 << 0),    ///< Low latency support (JACK)
+    SoundIoBackendCapDeviceSharing = (1 << 1), ///< Device sharing (PulseAudio)
+    SoundIoBackendCapHardwareMixer = (1 << 2), ///< Hardware mixer support
+    SoundIoBackendCapMultiChannel = (1 << 3),  ///< Multi-channel support
+    SoundIoBackendCapRealTime = (1 << 4),      ///< Real-time processing
+};
+
+/// Backend capability information
+struct SoundIoBackendInfo {
+    enum SoundIoBackend backend;
+    const char *name;
+    enum SoundIoBackendCapabilities capabilities;
+    double latency_estimate;                   ///< Estimated latency in seconds
+    int max_streams;                           ///< Maximum supported streams
+    int priority;                              ///< Default priority (higher = better)
+};
+
+/// Audio task type for backend selection
+enum SoundIoAudioTaskType {
+    SoundIoAudioTaskTypeRealTimeRecording,     ///< Real-time low-latency recording
+    SoundIoAudioTaskTypeNormalPlayback,        ///< Normal playback
+    SoundIoAudioTaskTypeLowLatencyPlayback,    ///< Low-latency playback
+    SoundIoAudioTaskTypeHighQualityRecording,  ///< High-quality recording
+};
+
 struct SoundIo {
     /// Optional. Put whatever you want here. Defaults to NULL.
     void *userdata;
@@ -382,6 +415,13 @@ struct SoundIo {
     /// See SoundIo::jack_info_callback
     void (*jack_error_callback)(const char *msg);
 };
+
+/// Multi-backend API functions
+SOUNDIO_EXPORT int soundio_connect_all_backends(struct SoundIo *soundio);
+SOUNDIO_EXPORT int soundio_get_available_backends(struct SoundIo *soundio, enum SoundIoBackend **backends, int *count);
+SOUNDIO_EXPORT int soundio_get_backend_info(struct SoundIo *soundio, enum SoundIoBackend backend, struct SoundIoBackendInfo *info);
+SOUNDIO_EXPORT enum SoundIoBackend soundio_select_backend_for_task(struct SoundIo *soundio, enum SoundIoAudioTaskType task_type);
+SOUNDIO_EXPORT int soundio_set_backend_priority(struct SoundIo *soundio, enum SoundIoBackend backend, int priority);
 
 /// The size of this struct is not part of the API or ABI.
 struct SoundIoDevice {
