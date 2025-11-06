@@ -201,6 +201,14 @@ struct SoundIo *soundio_create(void) {
     soundio->emit_rtprio_warning = default_emit_rtprio_warning;
     soundio->jack_info_callback = default_msg_callback;
     soundio->jack_error_callback = default_msg_callback;
+
+    // Initialize multi-backend support
+    for (int i = 0; i <= SoundIoBackendDummy; i++) {
+        si->backends[i] = NULL;
+    }
+    si->num_connected_backends = 0;
+    si->multi_backend_mode = false;
+
     return soundio;
 }
 
@@ -243,15 +251,148 @@ int soundio_connect_backend(struct SoundIo *soundio, enum SoundIoBackend backend
     return 0;
 }
 
+int soundio_connect_all_backends(struct SoundIo *soundio) {
+    struct SoundIoPrivate *si = (struct SoundIoPrivate *)soundio;
+
+    if (si->multi_backend_mode)
+        return SoundIoErrorInvalid;
+
+    int err;
+    int connected_count = 0;
+
+    for (int i = 0; i < ARRAY_LENGTH(available_backends); i++) {
+        enum SoundIoBackend backend = available_backends[i];
+        if (backend == SoundIoBackendNone)
+            continue;
+
+        // Create backend instance
+        struct SoundIoBackendInstance *backend_instance = ALLOCATE(struct SoundIoBackendInstance, 1);
+        if (!backend_instance)
+            return SoundIoErrorNoMem;
+
+        memset(backend_instance, 0, sizeof(struct SoundIoBackendInstance));
+        backend_instance->backend = backend;
+        backend_instance->si = si;
+        backend_instance->connected = false;
+        backend_instance->ref_count = 0;
+
+        // Initialize backend info
+        backend_instance->info.backend = backend;
+        backend_instance->info.name = soundio_backend_name(backend);
+        backend_instance->info.capabilities = SoundIoBackendCapNone;
+        backend_instance->info.latency_estimate = 0.05; // Default 50ms
+        backend_instance->info.max_streams = 8; // Default 8 streams
+        backend_instance->info.priority = 50; // Default priority
+
+        // Set backend-specific capabilities
+        switch (backend) {
+            case SoundIoBackendJack:
+                backend_instance->info.capabilities |= SoundIoBackendCapLowLatency;
+                backend_instance->info.capabilities |= SoundIoBackendCapRealTime;
+                backend_instance->info.latency_estimate = 0.005; // 5ms
+                backend_instance->info.max_streams = 16;
+                backend_instance->info.priority = 100;
+                break;
+            case SoundIoBackendPulseAudio:
+                backend_instance->info.capabilities |= SoundIoBackendCapDeviceSharing;
+                backend_instance->info.latency_estimate = 0.1;
+                backend_instance->info.max_streams = 32;
+                backend_instance->info.priority = 70;
+                break;
+            case SoundIoBackendAlsa:
+                backend_instance->info.capabilities |= SoundIoBackendCapHardwareMixer;
+                backend_instance->info.capabilities |= SoundIoBackendCapMultiChannel;
+                backend_instance->info.latency_estimate = 0.02;
+                backend_instance->info.max_streams = 16;
+                backend_instance->info.priority = 80;
+                break;
+            default:
+                break;
+        }
+
+        // Try to initialize the backend
+        int (*init_fn)(struct SoundIoPrivate *) = backend_init_fns[backend];
+        if (init_fn) {
+            // We need to create a temporary SoundIoPrivate for each backend
+            struct SoundIoPrivate *temp_si = ALLOCATE(struct SoundIoPrivate, 1);
+            if (!temp_si) {
+                free(backend_instance);
+                return SoundIoErrorNoMem;
+            }
+            memcpy(temp_si, si, sizeof(struct SoundIoPrivate));
+            memset(&temp_si->backend_data, 0, sizeof(union SoundIoBackendData));
+
+            if ((err = init_fn(temp_si)) == 0) {
+                // Successfully initialized, copy the backend data and function pointers
+                backend_instance->connected = true;
+                backend_instance->backend_data = temp_si->backend_data;
+                backend_instance->destroy = temp_si->destroy;
+                backend_instance->flush_events = temp_si->flush_events;
+                backend_instance->wait_events = temp_si->wait_events;
+                backend_instance->wakeup = temp_si->wakeup;
+                backend_instance->force_device_scan = temp_si->force_device_scan;
+                backend_instance->outstream_open = temp_si->outstream_open;
+                backend_instance->outstream_destroy = temp_si->outstream_destroy;
+                backend_instance->outstream_start = temp_si->outstream_start;
+                backend_instance->outstream_begin_write = temp_si->outstream_begin_write;
+                backend_instance->outstream_end_write = temp_si->outstream_end_write;
+                backend_instance->outstream_clear_buffer = temp_si->outstream_clear_buffer;
+                backend_instance->outstream_pause = temp_si->outstream_pause;
+                backend_instance->outstream_get_latency = temp_si->outstream_get_latency;
+                backend_instance->outstream_set_volume = temp_si->outstream_set_volume;
+                backend_instance->instream_open = temp_si->instream_open;
+                backend_instance->instream_destroy = temp_si->instream_destroy;
+                backend_instance->instream_start = temp_si->instream_start;
+                backend_instance->instream_begin_read = temp_si->instream_begin_read;
+                backend_instance->instream_end_read = temp_si->instream_end_read;
+                backend_instance->instream_pause = temp_si->instream_pause;
+                backend_instance->instream_get_latency = temp_si->instream_get_latency;
+
+                si->backends[backend] = backend_instance;
+                connected_count++;
+            }
+
+            free(temp_si);
+        }
+    }
+
+    si->num_connected_backends = connected_count;
+    si->multi_backend_mode = (connected_count > 0);
+
+    return 0;
+}
+
 void soundio_disconnect(struct SoundIo *soundio) {
     struct SoundIoPrivate *si = (struct SoundIoPrivate *)soundio;
 
     if (!si)
         return;
 
-    if (si->destroy)
-        si->destroy(si);
-    memset(&si->backend_data, 0, sizeof(union SoundIoBackendData));
+    // Disconnect all backends in multi-backend mode
+    if (si->multi_backend_mode) {
+        for (int i = 0; i <= SoundIoBackendDummy; i++) {
+            struct SoundIoBackendInstance *backend_instance = si->backends[i];
+            if (backend_instance && backend_instance->connected) {
+                if (backend_instance->destroy) {
+                    // Need to convert backend_instance to SoundIoPrivate* for destroy function
+                    // This is a hack, but it should work since backend_data is at the same offset
+                    struct SoundIoPrivate temp_si;
+                    memset(&temp_si, 0, sizeof(struct SoundIoPrivate));
+                    temp_si.backend_data = backend_instance->backend_data;
+                    backend_instance->destroy(&temp_si);
+                }
+                free(backend_instance);
+                si->backends[i] = NULL;
+            }
+        }
+        si->num_connected_backends = 0;
+        si->multi_backend_mode = false;
+    } else {
+        // Single backend mode
+        if (si->destroy)
+            si->destroy(si);
+        memset(&si->backend_data, 0, sizeof(union SoundIoBackendData));
+    }
 
     soundio->current_backend = SoundIoBackendNone;
 
@@ -281,6 +422,126 @@ void soundio_disconnect(struct SoundIo *soundio) {
     si->instream_end_read = NULL;
     si->instream_pause = NULL;
     si->instream_get_latency = NULL;
+}
+
+int soundio_get_available_backends(struct SoundIo *soundio, enum SoundIoBackend **backends, int *count) {
+    (void)soundio;
+    *backends = (enum SoundIoBackend *)available_backends;
+    *count = ARRAY_LENGTH(available_backends);
+    return 0;
+}
+
+int soundio_get_backend_info(struct SoundIo *soundio, enum SoundIoBackend backend, struct SoundIoBackendInfo *info) {
+    struct SoundIoPrivate *si = (struct SoundIoPrivate *)soundio;
+
+    if (backend <= SoundIoBackendNone || backend > SoundIoBackendDummy)
+        return SoundIoErrorInvalid;
+
+    if (si->multi_backend_mode) {
+        struct SoundIoBackendInstance *backend_instance = si->backends[backend];
+        if (!backend_instance)
+            return SoundIoErrorBackendUnavailable;
+        *info = backend_instance->info;
+    } else {
+        // Single backend mode - create info based on current backend
+        info->backend = backend;
+        info->name = soundio_backend_name(backend);
+        info->capabilities = SoundIoBackendCapNone;
+        info->latency_estimate = 0.05;
+        info->max_streams = 8;
+        info->priority = 50;
+
+        switch (backend) {
+            case SoundIoBackendJack:
+                info->capabilities |= SoundIoBackendCapLowLatency;
+                info->capabilities |= SoundIoBackendCapRealTime;
+                info->latency_estimate = 0.005;
+                info->max_streams = 16;
+                info->priority = 100;
+                break;
+            case SoundIoBackendPulseAudio:
+                info->capabilities |= SoundIoBackendCapDeviceSharing;
+                info->latency_estimate = 0.1;
+                info->max_streams = 32;
+                info->priority = 70;
+                break;
+            case SoundIoBackendAlsa:
+                info->capabilities |= SoundIoBackendCapHardwareMixer;
+                info->capabilities |= SoundIoBackendCapMultiChannel;
+                info->latency_estimate = 0.02;
+                info->max_streams = 16;
+                info->priority = 80;
+                break;
+            default:
+                break;
+        }
+    }
+
+    return 0;
+}
+
+enum SoundIoBackend soundio_select_backend_for_task(struct SoundIo *soundio, enum SoundIoAudioTaskType task_type) {
+    struct SoundIoPrivate *si = (struct SoundIoPrivate *)soundio;
+
+    enum SoundIoBackend best_backend = SoundIoBackendNone;
+    int best_score = -1;
+
+    for (int i = 0; i <= SoundIoBackendDummy; i++) {
+        struct SoundIoBackendInstance *backend_instance = si->backends[i];
+        if (!backend_instance || !backend_instance->connected)
+            continue;
+
+        int score = backend_instance->info.priority;
+
+        // Adjust score based on task type
+        switch (task_type) {
+            case SoundIoAudioTaskTypeRealTimeRecording:
+            case SoundIoAudioTaskTypeLowLatencyPlayback:
+                if (backend_instance->info.capabilities & SoundIoBackendCapLowLatency) {
+                    score += 50;
+                }
+                if (backend_instance->info.capabilities & SoundIoBackendCapRealTime) {
+                    score += 30;
+                }
+                break;
+            case SoundIoAudioTaskTypeNormalPlayback:
+                if (backend_instance->info.capabilities & SoundIoBackendCapDeviceSharing) {
+                    score += 40;
+                }
+                break;
+            case SoundIoAudioTaskTypeHighQualityRecording:
+                if (backend_instance->info.capabilities & SoundIoBackendCapMultiChannel) {
+                    score += 30;
+                }
+                break;
+        }
+
+        // Adjust score based on latency
+        score -= (int)(backend_instance->info.latency_estimate * 1000); // Lower latency = higher score
+
+        if (score > best_score) {
+            best_score = score;
+            best_backend = backend_instance->backend;
+        }
+    }
+
+    return best_backend;
+}
+
+int soundio_set_backend_priority(struct SoundIo *soundio, enum SoundIoBackend backend, int priority) {
+    struct SoundIoPrivate *si = (struct SoundIoPrivate *)soundio;
+
+    if (backend <= SoundIoBackendNone || backend > SoundIoBackendDummy)
+        return SoundIoErrorInvalid;
+
+    if (si->multi_backend_mode) {
+        struct SoundIoBackendInstance *backend_instance = si->backends[backend];
+        if (!backend_instance)
+            return SoundIoErrorBackendUnavailable;
+        backend_instance->info.priority = priority;
+    }
+
+    return 0;
 }
 
 void soundio_flush_events(struct SoundIo *soundio) {

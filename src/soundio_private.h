@@ -131,12 +131,54 @@ struct SoundIoInStreamPrivate {
     union SoundIoInStreamBackendData backend_data;
 };
 
+struct SoundIoBackendInstance {
+    enum SoundIoBackend backend;
+    struct SoundIoPrivate *si;
+    bool connected;
+    int ref_count;
+    struct SoundIoBackendInfo info;
+    // Backend-specific data
+    union SoundIoBackendData backend_data;
+    // Function pointers for backend operations
+    void (*destroy)(struct SoundIoBackendInstance *);
+    void (*flush_events)(struct SoundIoBackendInstance *);
+    void (*wait_events)(struct SoundIoBackendInstance *);
+    void (*wakeup)(struct SoundIoBackendInstance *);
+    void (*force_device_scan)(struct SoundIoBackendInstance *);
+
+    int (*outstream_open)(struct SoundIoBackendInstance *, struct SoundIoOutStreamPrivate *);
+    void (*outstream_destroy)(struct SoundIoBackendInstance *, struct SoundIoOutStreamPrivate *);
+    int (*outstream_start)(struct SoundIoBackendInstance *, struct SoundIoOutStreamPrivate *);
+    int (*outstream_begin_write)(struct SoundIoBackendInstance *, struct SoundIoOutStreamPrivate *, 
+            struct SoundIoChannelArea **out_areas, int *out_frame_count);
+    int (*outstream_end_write)(struct SoundIoBackendInstance *, struct SoundIoOutStreamPrivate *);
+    int (*outstream_clear_buffer)(struct SoundIoBackendInstance *, struct SoundIoOutStreamPrivate *);
+    int (*outstream_pause)(struct SoundIoBackendInstance *, struct SoundIoOutStreamPrivate *, bool pause);
+    int (*outstream_get_latency)(struct SoundIoBackendInstance *, struct SoundIoOutStreamPrivate *, double *out_latency);
+    int (*outstream_set_volume)(struct SoundIoBackendInstance *, struct SoundIoOutStreamPrivate *, float volume);
+
+    int (*instream_open)(struct SoundIoBackendInstance *, struct SoundIoInStreamPrivate *);
+    void (*instream_destroy)(struct SoundIoBackendInstance *, struct SoundIoInStreamPrivate *);
+    int (*instream_start)(struct SoundIoBackendInstance *, struct SoundIoInStreamPrivate *);
+    int (*instream_begin_read)(struct SoundIoBackendInstance *, struct SoundIoInStreamPrivate *, 
+            struct SoundIoChannelArea **out_areas, int *out_frame_count);
+    int (*instream_end_read)(struct SoundIoBackendInstance *, struct SoundIoInStreamPrivate *);
+    int (*instream_pause)(struct SoundIoBackendInstance *, struct SoundIoInStreamPrivate *, bool pause);
+    int (*instream_get_latency)(struct SoundIoBackendInstance *, struct SoundIoInStreamPrivate *, double *out_latency);
+};
+
 struct SoundIoPrivate {
     struct SoundIo pub;
 
     // Safe to read from a single thread without a mutex.
     struct SoundIoDevicesInfo *safe_devices_info;
 
+    // Multi-backend support
+    struct SoundIoBackendInstance *backends[SoundIoBackendDummy + 1];
+    int num_connected_backends;
+    bool multi_backend_mode;
+
+    // Default backend function pointers (for backward compatibility)
     void (*destroy)(struct SoundIoPrivate *);
     void (*flush_events)(struct SoundIoPrivate *);
     void (*wait_events)(struct SoundIoPrivate *);
@@ -146,7 +188,7 @@ struct SoundIoPrivate {
     int (*outstream_open)(struct SoundIoPrivate *, struct SoundIoOutStreamPrivate *);
     void (*outstream_destroy)(struct SoundIoPrivate *, struct SoundIoOutStreamPrivate *);
     int (*outstream_start)(struct SoundIoPrivate *, struct SoundIoOutStreamPrivate *);
-    int (*outstream_begin_write)(struct SoundIoPrivate *, struct SoundIoOutStreamPrivate *,
+    int (*outstream_begin_write)(struct SoundIoPrivate *, struct SoundIoOutStreamPrivate *, 
             struct SoundIoChannelArea **out_areas, int *out_frame_count);
     int (*outstream_end_write)(struct SoundIoPrivate *, struct SoundIoOutStreamPrivate *);
     int (*outstream_clear_buffer)(struct SoundIoPrivate *, struct SoundIoOutStreamPrivate *);
@@ -157,7 +199,7 @@ struct SoundIoPrivate {
     int (*instream_open)(struct SoundIoPrivate *, struct SoundIoInStreamPrivate *);
     void (*instream_destroy)(struct SoundIoPrivate *, struct SoundIoInStreamPrivate *);
     int (*instream_start)(struct SoundIoPrivate *, struct SoundIoInStreamPrivate *);
-    int (*instream_begin_read)(struct SoundIoPrivate *, struct SoundIoInStreamPrivate *,
+    int (*instream_begin_read)(struct SoundIoPrivate *, struct SoundIoInStreamPrivate *, 
             struct SoundIoChannelArea **out_areas, int *out_frame_count);
     int (*instream_end_read)(struct SoundIoPrivate *, struct SoundIoInStreamPrivate *);
     int (*instream_pause)(struct SoundIoPrivate *, struct SoundIoInStreamPrivate *, bool pause);
