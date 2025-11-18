@@ -146,12 +146,14 @@ set(LIBSOUNDIO_SOURCES
     "${libsoundio_SOURCE_DIR}/src/dummy.c"
     "${libsoundio_SOURCE_DIR}/src/channel_layout.c"
     "${libsoundio_SOURCE_DIR}/src/ring_buffer.c"
+    "${libsoundio_SOURCE_DIR}/src/soundio_spatial.c"
 )
 
 set(CONFIGURE_OUT_FILE "${libsoundio_BINARY_DIR}/config.h")
 set(LIBSOUNDIO_HEADERS
     "${libsoundio_SOURCE_DIR}/soundio/soundio.h"
     "${libsoundio_SOURCE_DIR}/soundio/endian.h"
+    "${libsoundio_SOURCE_DIR}/soundio/soundio_spatial.h"
 )
 
 if(SOUNDIO_HAVE_JACK)
@@ -296,6 +298,17 @@ if(BUILD_EXAMPLE_PROGRAMS)
         target_link_libraries(sio_record libsoundio_static ${LIBSOUNDIO_LIBS})
     endif()
     install(TARGETS sio_record DESTINATION ${CMAKE_INSTALL_BINDIR})
+
+    add_executable(sio_spatial example/sio_spatial.c)
+    set_target_properties(sio_spatial PROPERTIES
+        LINKER_LANGUAGE C
+        COMPILE_FLAGS ${EXAMPLE_CFLAGS})
+    if(BUILD_DYNAMIC_LIBS)
+        target_link_libraries(sio_spatial libsoundio_shared)
+    else()
+        target_link_libraries(sio_spatial libsoundio_static ${LIBSOUNDIO_LIBS})
+    endif()
+    install(TARGETS sio_spatial DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
 
 if(BUILD_TESTS)
