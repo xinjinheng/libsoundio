@@ -290,10 +290,19 @@ if(BUILD_EXAMPLE_PROGRAMS)
     set_target_properties(sio_record PROPERTIES
         LINKER_LANGUAGE C
         COMPILE_FLAGS ${EXAMPLE_CFLAGS})
+
+    add_executable(sio_effect_processor example/sio_effect_processor.c)
+    set_target_properties(sio_effect_processor PROPERTIES
+        LINKER_LANGUAGE C
+        COMPILE_FLAGS ${EXAMPLE_CFLAGS})
     if(BUILD_DYNAMIC_LIBS)
         target_link_libraries(sio_record libsoundio_shared)
+
+        target_link_libraries(sio_effect_processor libsoundio_shared ${LIBM})
     else()
         target_link_libraries(sio_record libsoundio_static ${LIBSOUNDIO_LIBS})
+
+        target_link_libraries(sio_effect_processor libsoundio_static ${LIBSOUNDIO_LIBS} ${LIBM})
     endif()
     install(TARGETS sio_record DESTINATION ${CMAKE_INSTALL_BINDIR})
 endif()
@@ -338,10 +347,19 @@ if(BUILD_TESTS)
     set_target_properties(overflow PROPERTIES
         LINKER_LANGUAGE C
         COMPILE_FLAGS ${EXAMPLE_CFLAGS})
+
+    add_executable(test_effects test/test_effects.c ${LIBSOUNDIO_SOURCES})
+    set_target_properties(test_effects PROPERTIES
+        LINKER_LANGUAGE C
+        COMPILE_FLAGS ${EXAMPLE_CFLAGS})
     if(BUILD_DYNAMIC_LIBS)
         target_link_libraries(overflow libsoundio_shared)
+
+        target_link_libraries(test_effects libsoundio_shared ${LIBM})
     else()
         target_link_libraries(overflow libsoundio_static ${LIBSOUNDIO_LIBS})
+
+        target_link_libraries(test_effects libsoundio_static ${LIBSOUNDIO_LIBS} ${LIBM})
     endif()
 
 
