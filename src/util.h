@@ -60,6 +60,18 @@ static inline double soundio_double_clamp(double min_value, double value, double
     return soundio_double_max(soundio_double_min(value, max_value), min_value);
 }
 
+static inline float soundio_float_min(float a, float b) {
+    return (a <= b) ? a : b;
+}
+
+static inline float soundio_float_max(float a, float b) {
+    return (a >= b) ? a : b;
+}
+
+static inline float soundio_float_clamp(float min_value, float value, float max_value) {
+    return soundio_float_max(soundio_float_min(value, max_value), min_value);
+}
+
 SOUNDIO_ATTR_NORETURN
 void soundio_panic(const char *format, ...)
     SOUNDIO_ATTR_COLD
