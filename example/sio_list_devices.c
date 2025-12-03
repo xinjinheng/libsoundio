@@ -86,20 +86,47 @@ static void print_device(struct SoundIoDevice *device, bool is_default) {
 
 static int list_devices(struct SoundIo *soundio) {
     int output_count = soundio_output_device_count(soundio);
+    if (output_count < 0) {
+        fprintf(stderr, "Failed to get output device count: %s\n", soundio_strerror(output_count));
+        return output_count;
+    }
+
     int input_count = soundio_input_device_count(soundio);
+    if (input_count < 0) {
+        fprintf(stderr, "Failed to get input device count: %s\n", soundio_strerror(input_count));
+        return input_count;
+    }
 
     int default_output = soundio_default_output_device_index(soundio);
+    if (default_output < 0) {
+        fprintf(stderr, "Failed to get default output device index: %s\n", soundio_strerror(default_output));
+        return default_output;
+    }
+
     int default_input = soundio_default_input_device_index(soundio);
+    if (default_input < 0) {
+        fprintf(stderr, "Failed to get default input device index: %s\n", soundio_strerror(default_input));
+        return default_input;
+    }
 
     fprintf(stderr, "--------Input Devices--------\n\n");
     for (int i = 0; i < input_count; i += 1) {
         struct SoundIoDevice *device = soundio_get_input_device(soundio, i);
+        if (!device) {
+            fprintf(stderr, "Failed to get input device at index %d\n", i);
+            return SoundIoErrorNoSuchDevice;
+        }
         print_device(device, default_input == i);
         soundio_device_unref(device);
     }
+
     fprintf(stderr, "\n--------Output Devices--------\n\n");
     for (int i = 0; i < output_count; i += 1) {
         struct SoundIoDevice *device = soundio_get_output_device(soundio, i);
+        if (!device) {
+            fprintf(stderr, "Failed to get output device at index %d\n", i);
+            return SoundIoErrorNoSuchDevice;
+        }
         print_device(device, default_output == i);
         soundio_device_unref(device);
     }
@@ -170,11 +197,21 @@ int main(int argc, char **argv) {
     if (watch) {
         soundio->on_devices_change = on_devices_change;
         for (;;) {
-            soundio_wait_events(soundio);
+            int err = soundio_wait_events(soundio);
+            if (err) {
+                fprintf(stderr, "Failed to wait for events: %s\n", soundio_strerror(err));
+                soundio_destroy(soundio);
+                return err;
+            }
         }
     } else {
-        soundio_flush_events(soundio);
-        int err = list_devices(soundio);
+        int err = soundio_flush_events(soundio);
+        if (err) {
+            fprintf(stderr, "Failed to flush events: %s\n", soundio_strerror(err));
+            soundio_destroy(soundio);
+            return err;
+        }
+        err = list_devices(soundio);
         soundio_destroy(soundio);
         return err;
     }

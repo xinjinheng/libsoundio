@@ -610,21 +610,21 @@ static void playback_stream_state_callback(pa_stream *stream, void *userdata) {
             pa_threaded_mainloop_signal(sipa->main_loop, 0);
             break;
         case PA_STREAM_FAILED:
-            outstream->error_callback(outstream, SoundIoErrorStreaming);
+            if (outstream && outstream->error_callback) outstream->error_callback(outstream, SoundIoErrorStreaming);
             break;
     }
 }
 
 static void playback_stream_underflow_callback(pa_stream *stream, void *userdata) {
     struct SoundIoOutStream *outstream = (struct SoundIoOutStream*)userdata;
-    outstream->underflow_callback(outstream);
+    if (outstream && outstream->underflow_callback) outstream->underflow_callback(outstream);
 }
 
 static void playback_stream_write_callback(pa_stream *stream, size_t nbytes, void *userdata) {
     struct SoundIoOutStreamPrivate *os = (struct SoundIoOutStreamPrivate*)(userdata);
     struct SoundIoOutStream *outstream = &os->pub;
     int frame_count = nbytes / outstream->bytes_per_frame;
-    outstream->write_callback(outstream, 0, frame_count);
+    if (outstream && outstream->write_callback) outstream->write_callback(outstream, 0, frame_count);
 }
 
 static void outstream_destroy_pa(struct SoundIoPrivate *si, struct SoundIoOutStreamPrivate *os) {
@@ -680,7 +680,18 @@ static int outstream_open_pa(struct SoundIoPrivate *si, struct SoundIoOutStreamP
     sample_spec.channels = outstream->layout.channel_count;
     pa_channel_map channel_map = to_pulseaudio_channel_map(&outstream->layout);
 
-    ospa->stream = pa_stream_new(sipa->pulse_context, outstream->name, &sample_spec, &channel_map);
+    int retry_count = 0;
+    const int max_retries = 3;
+    while (retry_count < max_retries) {
+        ospa->stream = pa_stream_new(sipa->pulse_context, outstream->name, &sample_spec, &channel_map);
+        if (ospa->stream) {
+            break;
+        }
+        retry_count++;
+        if (retry_count < max_retries) {
+            soundio_os_sleep(100);
+        }
+    }
     if (!ospa->stream) {
         pa_threaded_mainloop_unlock(sipa->main_loop);
         outstream_destroy_pa(si, os);
@@ -852,7 +863,7 @@ static void recording_stream_state_callback(pa_stream *stream, void *userdata) {
             pa_threaded_mainloop_signal(sipa->main_loop, 0);
             break;
         case PA_STREAM_FAILED:
-            instream->error_callback(instream, SoundIoErrorStreaming);
+            if (instream && instream->error_callback) instream->error_callback(instream, SoundIoErrorStreaming);
             break;
     }
 }
@@ -863,7 +874,7 @@ static void recording_stream_read_callback(pa_stream *stream, size_t nbytes, voi
     assert(nbytes % instream->bytes_per_frame == 0);
     assert(nbytes > 0);
     int available_frame_count = nbytes / instream->bytes_per_frame;
-    instream->read_callback(instream, 0, available_frame_count);
+    if (instream && instream->read_callback) instream->read_callback(instream, 0, available_frame_count);
 }
 
 static void instream_destroy_pa(struct SoundIoPrivate *si, struct SoundIoInStreamPrivate *is) {
@@ -905,7 +916,18 @@ static int instream_open_pa(struct SoundIoPrivate *si, struct SoundIoInStreamPri
 
     pa_channel_map channel_map = to_pulseaudio_channel_map(&instream->layout);
 
-    ispa->stream = pa_stream_new(sipa->pulse_context, instream->name, &sample_spec, &channel_map);
+    int retry_count = 0;
+    const int max_retries = 3;
+    while (retry_count < max_retries) {
+        ispa->stream = pa_stream_new(sipa->pulse_context, instream->name, &sample_spec, &channel_map);
+        if (ispa->stream) {
+            break;
+        }
+        retry_count++;
+        if (retry_count < max_retries) {
+            soundio_os_sleep(100);
+        }
+    }
     if (!ispa->stream) {
         pa_threaded_mainloop_unlock(sipa->main_loop);
         instream_destroy_pa(si, is);

@@ -21,7 +21,7 @@ static void playback_thread_run(void *arg) {
     int free_frames = free_bytes / outstream->bytes_per_frame;
     osd->frames_left = free_frames;
     if (free_frames > 0)
-        outstream->write_callback(outstream, 0, free_frames);
+        if (outstream && outstream->write_callback) outstream->write_callback(outstream, 0, free_frames);
     double start_time = soundio_os_get_time();
     long frames_consumed = 0;
 
@@ -64,7 +64,7 @@ static void playback_thread_run(void *arg) {
         frames_consumed += read_count;
 
         if (frames_to_kill > fill_frames) {
-            outstream->underflow_callback(outstream);
+            if (outstream && outstream->underflow_callback) outstream->underflow_callback(outstream);
             osd->frames_left = free_frames;
             if (free_frames > 0)
                 outstream->write_callback(outstream, 0, free_frames);
@@ -112,13 +112,13 @@ static void capture_thread_run(void *arg) {
         frames_consumed += write_count;
 
         if (frames_to_kill > free_frames) {
-            instream->overflow_callback(instream);
+            if (instream && instream->overflow_callback) instream->overflow_callback(instream);
             frames_consumed = 0;
             start_time = soundio_os_get_time();
         }
         if (fill_frames > 0) {
             isd->frames_left = fill_frames;
-            instream->read_callback(instream, 0, fill_frames);
+            if (instream && instream->read_callback) instream->read_callback(instream, 0, fill_frames);
         }
     }
 }

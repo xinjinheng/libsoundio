@@ -361,7 +361,7 @@ static int outstream_process_callback(jack_nframes_t nframes, void *arg) {
         osj->areas[ch].ptr = (char*)jack_port_get_buffer(osjp->source_port, nframes);
         osj->areas[ch].step = outstream->bytes_per_sample;
     }
-    outstream->write_callback(outstream, osj->frames_left, osj->frames_left);
+    if (outstream && outstream->write_callback) outstream->write_callback(outstream, osj->frames_left, osj->frames_left);
     return 0;
 }
 
@@ -388,7 +388,7 @@ static struct SoundIoDeviceJackPort *find_port_matching_channel(struct SoundIoDe
 static int outstream_xrun_callback(void *arg) {
     struct SoundIoOutStreamPrivate *os = (struct SoundIoOutStreamPrivate *)arg;
     struct SoundIoOutStream *outstream = &os->pub;
-    outstream->underflow_callback(outstream);
+    if (outstream && outstream->underflow_callback) outstream->underflow_callback(outstream);
     return 0;
 }
 
@@ -399,7 +399,7 @@ static int outstream_buffer_size_callback(jack_nframes_t nframes, void *arg) {
     if ((jack_nframes_t)osj->period_size == nframes) {
         return 0;
     } else {
-        outstream->error_callback(outstream, SoundIoErrorStreaming);
+        if (outstream && outstream->error_callback) outstream->error_callback(outstream, SoundIoErrorStreaming);
         return -1;
     }
 }
@@ -443,7 +443,18 @@ static int outstream_open_jack(struct SoundIoPrivate *si, struct SoundIoOutStrea
     osj->period_size = sij->period_size;
 
     jack_status_t status;
-    osj->client = jack_client_open(outstream->name, JackNoStartServer, &status);
+    int retry_count = 0;
+    const int max_retries = 3;
+    while (retry_count < max_retries) {
+        osj->client = jack_client_open(outstream->name, JackNoStartServer, &status);
+        if (osj->client) {
+            break;
+        }
+        retry_count++;
+        if (retry_count < max_retries) {
+            soundio_os_sleep(100);
+        }
+    }
     if (!osj->client) {
         outstream_destroy_jack(si, os);
         assert(!(status & JackInvalidOption));
@@ -598,7 +609,7 @@ static void instream_destroy_jack(struct SoundIoPrivate *si, struct SoundIoInStr
 static int instream_xrun_callback(void *arg) {
     struct SoundIoInStreamPrivate *is = (struct SoundIoInStreamPrivate *)arg;
     struct SoundIoInStream *instream = &is->pub;
-    instream->overflow_callback(instream);
+    if (instream && instream->overflow_callback) instream->overflow_callback(instream);
     return 0;
 }
 
@@ -642,7 +653,7 @@ static int instream_process_callback(jack_nframes_t nframes, void *arg) {
         isj->areas[ch].ptr = (char*)jack_port_get_buffer(isjp->dest_port, nframes);
         isj->areas[ch].step = instream->bytes_per_sample;
     }
-    instream->read_callback(instream, isj->frames_left, isj->frames_left);
+    if (instream && instream->read_callback) instream->read_callback(instream, isj->frames_left, isj->frames_left);
     return 0;
 }
 
@@ -664,7 +675,18 @@ static int instream_open_jack(struct SoundIoPrivate *si, struct SoundIoInStreamP
     isj->period_size = sij->period_size;
 
     jack_status_t status;
-    isj->client = jack_client_open(instream->name, JackNoStartServer, &status);
+    int retry_count = 0;
+    const int max_retries = 3;
+    while (retry_count < max_retries) {
+        isj->client = jack_client_open(instream->name, JackNoStartServer, &status);
+        if (isj->client) {
+            break;
+        }
+        retry_count++;
+        if (retry_count < max_retries) {
+            soundio_os_sleep(100);
+        }
+    }
     if (!isj->client) {
         instream_destroy_jack(si, is);
         assert(!(status & JackInvalidOption));

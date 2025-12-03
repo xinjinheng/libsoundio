@@ -398,7 +398,20 @@ static int probe_device(struct SoundIoDevice *device, snd_pcm_chmap_query_t **ma
 
     snd_pcm_stream_t stream = aim_to_stream(device->aim);
 
-    if ((err = snd_pcm_open(&handle, device->id, stream, 0)) < 0) {
+    // 添加重试机制，最多重试3次
+    int retry_count = 0;
+    const int max_retries = 3;
+    while (retry_count < max_retries) {
+        err = snd_pcm_open(&handle, device->id, stream, 0);
+        if (err >= 0) {
+            break;
+        }
+        retry_count++;
+        // 每次重试后等待100毫秒
+        soundio_os_sleep(0.1);
+    }
+
+    if (err < 0) {
         handle_channel_maps(device, maps);
         return SoundIoErrorOpeningDevice;
     }
@@ -1015,7 +1028,7 @@ static int outstream_xrun_recovery(struct SoundIoOutStreamPrivate *os, int err) 
     if (err == -EPIPE) {
         err = snd_pcm_prepare(osa->handle);
         if (err >= 0)
-            outstream->underflow_callback(outstream);
+            if (outstream && outstream->underflow_callback) outstream->underflow_callback(outstream);
     } else if (err == -ESTRPIPE) {
         while ((err = snd_pcm_resume(osa->handle)) == -EAGAIN) {
             // wait until suspend flag is released
@@ -1106,7 +1119,7 @@ static void outstream_thread_run(void *arg) {
             case SND_PCM_STATE_SETUP:
             {
                 if ((err = snd_pcm_prepare(osa->handle)) < 0) {
-                    outstream->error_callback(outstream, SoundIoErrorStreaming);
+                    if (outstream && outstream->error_callback) outstream->error_callback(outstream, SoundIoErrorStreaming);
                     return;
                 }
                 continue;
@@ -1120,7 +1133,7 @@ static void outstream_thread_run(void *arg) {
                 }
 
                 if ((snd_pcm_uframes_t)avail == osa->buffer_size_frames) {
-                    outstream->write_callback(outstream, 0, avail);
+                    if (outstream && outstream->write_callback) outstream->write_callback(outstream, 0, avail);
                     if (!SOUNDIO_ATOMIC_FLAG_TEST_AND_SET(osa->thread_exit_flag))
                         return;
                     continue;
@@ -1209,7 +1222,7 @@ static void instream_thread_run(void *arg) {
         switch (state) {
             case SND_PCM_STATE_SETUP:
                 if ((err = snd_pcm_prepare(isa->handle)) < 0) {
-                    instream->error_callback(instream, SoundIoErrorStreaming);
+                    if (instream && instream->error_callback) instream->error_callback(instream, SoundIoErrorStreaming);
                     return;
                 }
                 continue;
@@ -1241,8 +1254,7 @@ static void instream_thread_run(void *arg) {
                     continue;
                 }
 
-                if (avail > 0)
-                    instream->read_callback(instream, 0, avail);
+                if (avail > 0 && instream && instream->read_callback) instream->read_callback(instream, 0, avail);
                 continue;
             }
             case SND_PCM_STATE_XRUN:
@@ -1295,7 +1307,19 @@ static int outstream_open_alsa(struct SoundIoPrivate *si, struct SoundIoOutStrea
 
     snd_pcm_stream_t stream = aim_to_stream(outstream->device->aim);
 
-    if ((err = snd_pcm_open(&osa->handle, outstream->device->id, stream, 0)) < 0) {
+    int retry_count = 0;
+    const int max_retries = 3;
+    while (retry_count < max_retries) {
+        err = snd_pcm_open(&osa->handle, outstream->device->id, stream, 0);
+        if (err >= 0) {
+            break;
+        }
+        retry_count++;
+        if (retry_count < max_retries) {
+            soundio_os_sleep(100);
+        }
+    }
+    if (err < 0) {
         outstream_destroy_alsa(si, os);
         return SoundIoErrorOpeningDevice;
     }
@@ -1617,7 +1641,19 @@ static int instream_open_alsa(struct SoundIoPrivate *si, struct SoundIoInStreamP
 
     snd_pcm_stream_t stream = aim_to_stream(instream->device->aim);
 
-    if ((err = snd_pcm_open(&isa->handle, instream->device->id, stream, 0)) < 0) {
+    int retry_count = 0;
+    const int max_retries = 3;
+    while (retry_count < max_retries) {
+        err = snd_pcm_open(&isa->handle, instream->device->id, stream, 0);
+        if (err >= 0) {
+            break;
+        }
+        retry_count++;
+        if (retry_count < max_retries) {
+            soundio_os_sleep(100);
+        }
+    }
+    if (err < 0) {
         instream_destroy_alsa(si, is);
         return SoundIoErrorOpeningDevice;
     }
