@@ -98,9 +98,113 @@ enum SoundIoError {
     SoundIoErrorInterrupted,
     /// Buffer underrun occurred.
     SoundIoErrorUnderflow,
+    /// Buffer overflow occurred.
+    SoundIoErrorOverflow,
+};
     /// Unable to convert to or from UTF-8 to the native string format.
     SoundIoErrorEncodingString,
 };
+
+/// Log levels for the unified logging system
+enum SoundIoLogLevel {
+    /// Debugging information, typically for developers only
+    SoundIoLogLevelDebug,
+    /// Informational messages about the normal operation of the library
+    SoundIoLogLevelInfo,
+    /// Warnings about potential issues that are not critical
+    SoundIoLogLevelWarn,
+    /// Errors that may affect the operation of the library
+    SoundIoLogLevelError,
+    /// Fatal errors that will cause the library to stop operating
+    SoundIoLogLevelFatal,
+};
+
+/// Log output target
+enum SoundIoLogTarget {
+    /// Output log to console (stderr)
+    SoundIoLogTargetConsole,
+    /// Output log to file
+    SoundIoLogTargetFile,
+    /// Output log to both console and file
+    SoundIoLogTargetBoth,
+};
+
+/// Log callback function type
+/// @param userdata User-defined data passed to the callback
+/// @param level Log level
+/// @param module_name Name of the module generating the log
+/// @param message Log message
+/// @param thread_id Thread ID
+/// @param timestamp Timestamp in seconds since the epoch
+typedef void (*SoundIoLogCallback)(void *userdata, enum SoundIoLogLevel level,
+                                   const char *module_name, const char *message,
+                                   long long thread_id, double timestamp);
+
+/// Log configuration struct
+struct SoundIoLogConfig {
+    /// Current log level threshold
+    enum SoundIoLogLevel level;
+    /// Log output target
+    enum SoundIoLogTarget target;
+    /// Log file path (only used if target is File or Both)
+    const char *file_path;
+    /// Custom log callback (if set, overrides default output)
+    SoundIoLogCallback callback;
+    /// User-defined data passed to the log callback
+    void *callback_userdata;
+    /// Whether to include timestamp in log messages
+    bool include_timestamp;
+    /// Whether to include thread ID in log messages
+    bool include_thread_id;
+    /// Whether to include module name in log messages
+    bool include_module_name;
+};
+
+/// Returns a string representation of a log level
+/// @param level Log level to convert
+/// @return String representation of log level
+SOUNDIO_EXPORT const char *soundio_log_level_string(enum SoundIoLogLevel level);
+
+/// Log a message to the configured target
+/// @param soundio SoundIo instance
+/// @param level Log level
+/// @param module_name Name of the module generating the log
+/// @param message Log message
+SOUNDIO_EXPORT void soundio_log(struct SoundIo *soundio, enum SoundIoLogLevel level,
+                                const char *module_name, const char *message);
+
+/// Log a formatted message
+/// @param soundio SoundIo instance
+/// @param level Log level
+/// @param module_name Name of the module generating the log
+/// @param format Format string
+/// @param ... Variable arguments
+SOUNDIO_EXPORT void soundio_logf(struct SoundIo *soundio, enum SoundIoLogLevel level,
+                                 const char *module_name, const char *format, ...);
+
+/// Set log configuration
+/// @param soundio SoundIo instance
+/// @param config Log configuration to set
+SOUNDIO_EXPORT void soundio_set_log_config(struct SoundIo *soundio, const struct SoundIoLogConfig *config);
+
+/// Get current log configuration
+/// @param soundio SoundIo instance
+/// @return Current log configuration
+SOUNDIO_EXPORT struct SoundIoLogConfig soundio_get_log_config(struct SoundIo *soundio);
+
+/// Duplicate a string
+/// @param str String to duplicate
+/// @return Duplicated string, or NULL if allocation fails
+SOUNDIO_EXPORT char *soundio_strdup(const char *str);
+
+/// Allocate memory
+/// @param size Size of memory to allocate
+/// @return Pointer to allocated memory, or NULL if allocation fails
+SOUNDIO_EXPORT void *soundio_malloc(size_t size);
+
+/// Free allocated memory
+/// @param ptr Pointer to memory to free
+SOUNDIO_EXPORT void soundio_free(void *ptr);
 
 /// Specifies where a channel is physically located.
 enum SoundIoChannelId {
