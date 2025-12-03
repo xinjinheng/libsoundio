@@ -164,6 +164,14 @@ struct SoundIoPrivate {
     int (*instream_get_latency)(struct SoundIoPrivate *, struct SoundIoInStreamPrivate *, double *out_latency);
 
     union SoundIoBackendData backend_data;
+    
+    // Logging related
+    struct SoundIoLogConfig log_config;
+    FILE *log_file;
+    
+    // Resource leak detection
+    int device_count;
+    int stream_count;
 };
 
 SOUNDIO_MAKE_LIST_STRUCT(struct SoundIoSampleRateRange, SoundIoListSampleRateRange, SOUNDIO_LIST_NOT_STATIC)
@@ -176,6 +184,9 @@ struct SoundIoDevicePrivate {
     struct SoundIoSampleRateRange prealloc_sample_rate_range;
     struct SoundIoListSampleRateRange sample_rates;
     enum SoundIoFormat prealloc_format;
+    
+    // Resource management
+    int ref_count;
 };
 
 void soundio_destroy_devices_info(struct SoundIoDevicesInfo *devices_info);
