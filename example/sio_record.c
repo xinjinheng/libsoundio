@@ -216,7 +216,13 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    soundio_device_sort_channel_layouts(selected_device);
+    err = soundio_device_sort_channel_layouts(selected_device);
+    if (err) {
+        fprintf(stderr, "Failed to sort channel layouts: %s\n", soundio_strerror(err));
+        soundio_device_unref(selected_device);
+        soundio_destroy(soundio);
+        return err;
+    }
 
     int sample_rate = 0;
     int *sample_rate_ptr;
@@ -242,13 +248,18 @@ int main(int argc, char **argv) {
 
     FILE *out_f = fopen(outfile, "wb");
     if (!out_f) {
-        fprintf(stderr, "unable to open %s: %s\n", outfile, strerror(errno));
-        return 1;
+        fprintf(stderr, "Unable to open %s: %s\n", outfile, strerror(errno));
+        soundio_device_unref(selected_device);
+        soundio_destroy(soundio);
+        return SoundIoErrorSystemResources;
     }
     struct SoundIoInStream *instream = soundio_instream_create(selected_device);
     if (!instream) {
-        fprintf(stderr, "out of memory\n");
-        return 1;
+        fprintf(stderr, "Failed to create input stream: out of memory\n");
+        fclose(out_f);
+        soundio_device_unref(selected_device);
+        soundio_destroy(soundio);
+        return SoundIoErrorNoMem;
     }
     instream->format = fmt;
     instream->sample_rate = sample_rate;
@@ -257,8 +268,12 @@ int main(int argc, char **argv) {
     instream->userdata = &rc;
 
     if ((err = soundio_instream_open(instream))) {
-        fprintf(stderr, "unable to open input stream: %s", soundio_strerror(err));
-        return 1;
+        fprintf(stderr, "Unable to open input stream: %s\n", soundio_strerror(err));
+        soundio_instream_destroy(instream);
+        fclose(out_f);
+        soundio_device_unref(selected_device);
+        soundio_destroy(soundio);
+        return err;
     }
 
     fprintf(stderr, "%s %dHz %s interleaved\n",
@@ -268,33 +283,50 @@ int main(int argc, char **argv) {
     int capacity = ring_buffer_duration_seconds * instream->sample_rate * instream->bytes_per_frame;
     rc.ring_buffer = soundio_ring_buffer_create(soundio, capacity);
     if (!rc.ring_buffer) {
-        fprintf(stderr, "out of memory\n");
-        return 1;
+        fprintf(stderr, "Failed to create ring buffer: out of memory\n");
+        soundio_instream_destroy(instream);
+        fclose(out_f);
+        soundio_device_unref(selected_device);
+        soundio_destroy(soundio);
+        return SoundIoErrorNoMem;
     }
 
     if ((err = soundio_instream_start(instream))) {
-        fprintf(stderr, "unable to start input device: %s", soundio_strerror(err));
-        return 1;
+        fprintf(stderr, "Unable to start input device: %s\n", soundio_strerror(err));
+        soundio_ring_buffer_destroy(rc.ring_buffer);
+        soundio_instream_destroy(instream);
+        fclose(out_f);
+        soundio_device_unref(selected_device);
+        soundio_destroy(soundio);
+        return err;
     }
 
     // Note: in this example, if you send SIGINT (by pressing Ctrl+C for example)
     // you will lose up to 1 second of recorded audio data. In non-example code,
     // consider a better shutdown strategy.
     for (;;) {
-        soundio_flush_events(soundio);
+        err = soundio_flush_events(soundio);
+        if (err) {
+            fprintf(stderr, "Failed to flush events: %s\n", soundio_strerror(err));
+            break;
+        }
         sleep(1);
         int fill_bytes = soundio_ring_buffer_fill_count(rc.ring_buffer);
         char *read_buf = soundio_ring_buffer_read_ptr(rc.ring_buffer);
         size_t amt = fwrite(read_buf, 1, fill_bytes, out_f);
         if ((int)amt != fill_bytes) {
-            fprintf(stderr, "write error: %s\n", strerror(errno));
-            return 1;
+            fprintf(stderr, "Write error: %s\n", strerror(errno));
+            err = SoundIoErrorSystemResources;
+            break;
         }
         soundio_ring_buffer_advance_read_ptr(rc.ring_buffer, fill_bytes);
     }
 
+    // 清理资源
+    soundio_ring_buffer_destroy(rc.ring_buffer);
     soundio_instream_destroy(instream);
+    fclose(out_f);
     soundio_device_unref(selected_device);
     soundio_destroy(soundio);
-    return 0;
+    return err;
 }

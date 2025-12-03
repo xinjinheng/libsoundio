@@ -304,13 +304,26 @@ int main(int argc, char **argv) {
     fprintf(stderr, "Input device: %s\n", in_device->name);
     fprintf(stderr, "Output device: %s\n", out_device->name);
 
-    soundio_device_sort_channel_layouts(out_device);
+    int err = soundio_device_sort_channel_layouts(out_device);
+    if (err) {
+        fprintf(stderr, "Failed to sort channel layouts: %s\n", soundio_strerror(err));
+        soundio_device_unref(in_device);
+        soundio_device_unref(out_device);
+        soundio_destroy(soundio);
+        return err;
+    }
+
     const struct SoundIoChannelLayout *layout = soundio_best_matching_channel_layout(
             out_device->layouts, out_device->layout_count,
             in_device->layouts, in_device->layout_count);
 
-    if (!layout)
-        panic("channel layouts not compatible");
+    if (!layout) {
+        fprintf(stderr, "Channel layouts not compatible\n");
+        soundio_device_unref(in_device);
+        soundio_device_unref(out_device);
+        soundio_destroy(soundio);
+        return SoundIoErrorIncompatibleDevice;
+    }
 
     int *sample_rate;
     for (sample_rate = prioritized_sample_rates; *sample_rate; sample_rate += 1) {
@@ -320,8 +333,13 @@ int main(int argc, char **argv) {
             break;
         }
     }
-    if (!*sample_rate)
-        panic("incompatible sample rates");
+    if (!*sample_rate) {
+        fprintf(stderr, "Incompatible sample rates\n");
+        soundio_device_unref(in_device);
+        soundio_device_unref(out_device);
+        soundio_destroy(soundio);
+        return SoundIoErrorIncompatibleDevice;
+    }
 
     enum SoundIoFormat *fmt;
     for (fmt = prioritized_formats; *fmt != SoundIoFormatInvalid; fmt += 1) {
@@ -331,12 +349,22 @@ int main(int argc, char **argv) {
             break;
         }
     }
-    if (*fmt == SoundIoFormatInvalid)
-        panic("incompatible sample formats");
+    if (*fmt == SoundIoFormatInvalid) {
+        fprintf(stderr, "Incompatible sample formats\n");
+        soundio_device_unref(in_device);
+        soundio_device_unref(out_device);
+        soundio_destroy(soundio);
+        return SoundIoErrorIncompatibleDevice;
+    }
 
     struct SoundIoInStream *instream = soundio_instream_create(in_device);
-    if (!instream)
-        panic("out of memory");
+    if (!instream) {
+        fprintf(stderr, "Failed to create input stream: out of memory\n");
+        soundio_device_unref(in_device);
+        soundio_device_unref(out_device);
+        soundio_destroy(soundio);
+        return SoundIoErrorNoMem;
+    }
     instream->format = *fmt;
     instream->sample_rate = *sample_rate;
     instream->layout = *layout;
@@ -344,13 +372,23 @@ int main(int argc, char **argv) {
     instream->read_callback = read_callback;
 
     if ((err = soundio_instream_open(instream))) {
-        fprintf(stderr, "unable to open input stream: %s", soundio_strerror(err));
-        return 1;
+        fprintf(stderr, "Unable to open input stream: %s\n", soundio_strerror(err));
+        soundio_instream_destroy(instream);
+        soundio_device_unref(in_device);
+        soundio_device_unref(out_device);
+        soundio_destroy(soundio);
+        return err;
     }
 
     struct SoundIoOutStream *outstream = soundio_outstream_create(out_device);
-    if (!outstream)
-        panic("out of memory");
+    if (!outstream) {
+        fprintf(stderr, "Failed to create output stream: out of memory\n");
+        soundio_instream_destroy(instream);
+        soundio_device_unref(in_device);
+        soundio_device_unref(out_device);
+        soundio_destroy(soundio);
+        return SoundIoErrorNoMem;
+    }
     outstream->format = *fmt;
     outstream->sample_rate = *sample_rate;
     outstream->layout = *layout;
@@ -359,32 +397,66 @@ int main(int argc, char **argv) {
     outstream->underflow_callback = underflow_callback;
 
     if ((err = soundio_outstream_open(outstream))) {
-        fprintf(stderr, "unable to open output stream: %s", soundio_strerror(err));
-        return 1;
+        fprintf(stderr, "Unable to open output stream: %s\n", soundio_strerror(err));
+        soundio_outstream_destroy(outstream);
+        soundio_instream_destroy(instream);
+        soundio_device_unref(in_device);
+        soundio_device_unref(out_device);
+        soundio_destroy(soundio);
+        return err;
     }
 
     int capacity = microphone_latency * 2 * instream->sample_rate * instream->bytes_per_frame;
     ring_buffer = soundio_ring_buffer_create(soundio, capacity);
-    if (!ring_buffer)
-        panic("unable to create ring buffer: out of memory");
+    if (!ring_buffer) {
+        fprintf(stderr, "Failed to create ring buffer: out of memory\n");
+        soundio_outstream_destroy(outstream);
+        soundio_instream_destroy(instream);
+        soundio_device_unref(in_device);
+        soundio_device_unref(out_device);
+        soundio_destroy(soundio);
+        return SoundIoErrorNoMem;
+    }
     char *buf = soundio_ring_buffer_write_ptr(ring_buffer);
     int fill_count = microphone_latency * outstream->sample_rate * outstream->bytes_per_frame;
     memset(buf, 0, fill_count);
     soundio_ring_buffer_advance_write_ptr(ring_buffer, fill_count);
 
-    if ((err = soundio_instream_start(instream)))
-        panic("unable to start input device: %s", soundio_strerror(err));
+    if ((err = soundio_instream_start(instream))) {
+        fprintf(stderr, "Unable to start input device: %s\n", soundio_strerror(err));
+        soundio_ring_buffer_destroy(ring_buffer);
+        soundio_outstream_destroy(outstream);
+        soundio_instream_destroy(instream);
+        soundio_device_unref(in_device);
+        soundio_device_unref(out_device);
+        soundio_destroy(soundio);
+        return err;
+    }
 
-    if ((err = soundio_outstream_start(outstream)))
-        panic("unable to start output device: %s", soundio_strerror(err));
+    if ((err = soundio_outstream_start(outstream))) {
+        fprintf(stderr, "Unable to start output device: %s\n", soundio_strerror(err));
+        soundio_ring_buffer_destroy(ring_buffer);
+        soundio_outstream_destroy(outstream);
+        soundio_instream_destroy(instream);
+        soundio_device_unref(in_device);
+        soundio_device_unref(out_device);
+        soundio_destroy(soundio);
+        return err;
+    }
 
-    for (;;)
-        soundio_wait_events(soundio);
+    for (;;) {
+        err = soundio_wait_events(soundio);
+        if (err) {
+            fprintf(stderr, "Failed to wait for events: %s\n", soundio_strerror(err));
+            break;
+        }
+    }
 
+    soundio_ring_buffer_destroy(ring_buffer);
     soundio_outstream_destroy(outstream);
     soundio_instream_destroy(instream);
     soundio_device_unref(in_device);
     soundio_device_unref(out_device);
     soundio_destroy(soundio);
-    return 0;
+    return err;
 }

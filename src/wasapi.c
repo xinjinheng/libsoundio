@@ -1405,7 +1405,7 @@ static void outstream_shared_run(struct SoundIoOutStreamPrivate *os) {
 
     UINT32 frames_used;
     if (FAILED(hr = IAudioClient_GetCurrentPadding(osw->audio_client, &frames_used))) {
-        outstream->error_callback(outstream, SoundIoErrorStreaming);
+        if (outstream && outstream->error_callback) outstream->error_callback(outstream, SoundIoErrorStreaming);
         return;
     }
     int writable_frame_count = osw->buffer_frame_count - frames_used;
@@ -1414,7 +1414,7 @@ static void outstream_shared_run(struct SoundIoOutStreamPrivate *os) {
         return;
     }
     int frame_count_min = soundio_int_max(0, (int)osw->min_padding_frames - (int)frames_used);
-    outstream->write_callback(outstream, frame_count_min, writable_frame_count);
+    if (outstream && outstream->write_callback) outstream->write_callback(outstream, frame_count_min, writable_frame_count);
 
     if (FAILED(hr = IAudioClient_Start(osw->audio_client))) {
         outstream->error_callback(outstream, SoundIoErrorStreaming);
@@ -1464,7 +1464,7 @@ static void outstream_shared_run(struct SoundIoOutStreamPrivate *os) {
         int writable_frame_count = osw->buffer_frame_count - frames_used;
         if (writable_frame_count > 0) {
             if (frames_used == 0 && !reset_buffer)
-                outstream->underflow_callback(outstream);
+                if (outstream && outstream->underflow_callback) outstream->underflow_callback(outstream);
             int frame_count_min = soundio_int_max(0, (int)osw->min_padding_frames - (int)frames_used);
             outstream->write_callback(outstream, frame_count_min, writable_frame_count);
         }
@@ -1477,7 +1477,7 @@ static void outstream_raw_run(struct SoundIoOutStreamPrivate *os) {
 
     HRESULT hr;
 
-    outstream->write_callback(outstream, osw->buffer_frame_count, osw->buffer_frame_count);
+    if (outstream && outstream->write_callback) outstream->write_callback(outstream, osw->buffer_frame_count, osw->buffer_frame_count);
 
     if (FAILED(hr = IAudioClient_Start(osw->audio_client))) {
         outstream->error_callback(outstream, SoundIoErrorStreaming);
@@ -1904,7 +1904,7 @@ static void instream_raw_run(struct SoundIoInStreamPrivate *is) {
     HRESULT hr;
 
     if (FAILED(hr = IAudioClient_Start(isw->audio_client))) {
-        instream->error_callback(instream, SoundIoErrorStreaming);
+        if (instream && instream->error_callback) instream->error_callback(instream, SoundIoErrorStreaming);
         return;
     }
 
@@ -1913,7 +1913,7 @@ static void instream_raw_run(struct SoundIoInStreamPrivate *is) {
         if (!SOUNDIO_ATOMIC_FLAG_TEST_AND_SET(isw->thread_exit_flag))
             return;
 
-        instream->read_callback(instream, isw->buffer_frame_count, isw->buffer_frame_count);
+        if (instream && instream->read_callback) instream->read_callback(instream, isw->buffer_frame_count, isw->buffer_frame_count);
     }
 }
 
@@ -1945,7 +1945,7 @@ static void instream_shared_run(struct SoundIoInStreamPrivate *is) {
 
         isw->readable_frame_count = frames_available;
         if (isw->readable_frame_count > 0)
-            instream->read_callback(instream, 0, isw->readable_frame_count);
+            if (instream && instream->read_callback) instream->read_callback(instream, 0, isw->readable_frame_count);
     }
 }
 

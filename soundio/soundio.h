@@ -328,6 +328,9 @@ struct SoundIoChannelArea {
 struct SoundIo {
     /// Optional. Put whatever you want here. Defaults to NULL.
     void *userdata;
+    
+    /// SoundIo is reference counted. See ::soundio_ref and ::soundio_unref.
+    int ref_count;
     /// Optional callback. Called when the list of devices change. Only called
     /// during a call to ::soundio_flush_events or ::soundio_wait_events.
     void (*on_devices_change)(struct SoundIo *);
@@ -497,6 +500,9 @@ struct SoundIoDevice {
 struct SoundIoOutStream {
     /// Populated automatically when you call ::soundio_outstream_create.
     struct SoundIoDevice *device;
+    
+    /// SoundIoOutStream is reference counted. See ::soundio_outstream_ref and ::soundio_outstream_unref.
+    int ref_count;
 
     /// Defaults to #SoundIoFormatFloat32NE, followed by the first one
     /// supported.
@@ -598,8 +604,11 @@ struct SoundIoOutStream {
 
 /// The size of this struct is not part of the API or ABI.
 struct SoundIoInStream {
-    /// Populated automatically when you call ::soundio_outstream_create.
+    /// Populated automatically when you call ::soundio_instream_create.
     struct SoundIoDevice *device;
+    
+    /// SoundIoInStream is reference counted. See ::soundio_instream_ref and ::soundio_instream_unref.
+    int ref_count;
 
     /// Defaults to #SoundIoFormatFloat32NE, followed by the first one
     /// supported.
@@ -692,6 +701,13 @@ SOUNDIO_EXPORT int soundio_version_patch(void);
 /// Returns `NULL` if and only if memory could not be allocated.
 /// See also ::soundio_destroy
 SOUNDIO_EXPORT struct SoundIo *soundio_create(void);
+/// Increase the reference count of the SoundIo context.
+/// See also ::soundio_unref
+SOUNDIO_EXPORT void soundio_ref(struct SoundIo *soundio);
+/// Decrease the reference count of the SoundIo context. When the reference count
+/// reaches zero, the SoundIo context is destroyed.
+/// See also ::soundio_ref
+SOUNDIO_EXPORT void soundio_unref(struct SoundIo *soundio);
 SOUNDIO_EXPORT void soundio_destroy(struct SoundIo *soundio);
 
 
@@ -927,6 +943,13 @@ SOUNDIO_EXPORT int soundio_device_nearest_sample_rate(struct SoundIoDevice *devi
 /// Returns `NULL` if and only if memory could not be allocated.
 /// See also ::soundio_outstream_destroy
 SOUNDIO_EXPORT struct SoundIoOutStream *soundio_outstream_create(struct SoundIoDevice *device);
+/// Increase the reference count of the SoundIoOutStream.
+/// See also ::soundio_outstream_unref
+SOUNDIO_EXPORT void soundio_outstream_ref(struct SoundIoOutStream *outstream);
+/// Decrease the reference count of the SoundIoOutStream. When the reference count
+/// reaches zero, the SoundIoOutStream is destroyed.
+/// See also ::soundio_outstream_ref
+SOUNDIO_EXPORT void soundio_outstream_unref(struct SoundIoOutStream *outstream);
 /// You may not call this function from the SoundIoOutStream::write_callback thread context.
 SOUNDIO_EXPORT void soundio_outstream_destroy(struct SoundIoOutStream *outstream);
 
@@ -1069,6 +1092,13 @@ SOUNDIO_EXPORT int soundio_outstream_set_volume(struct SoundIoOutStream *outstre
 /// Returns `NULL` if and only if memory could not be allocated.
 /// See also ::soundio_instream_destroy
 SOUNDIO_EXPORT struct SoundIoInStream *soundio_instream_create(struct SoundIoDevice *device);
+/// Increase the reference count of the SoundIoInStream.
+/// See also ::soundio_instream_unref
+SOUNDIO_EXPORT void soundio_instream_ref(struct SoundIoInStream *instream);
+/// Decrease the reference count of the SoundIoInStream. When the reference count
+/// reaches zero, the SoundIoInStream is destroyed.
+/// See also ::soundio_instream_ref
+SOUNDIO_EXPORT void soundio_instream_unref(struct SoundIoInStream *instream);
 /// You may not call this function from SoundIoInStream::read_callback.
 SOUNDIO_EXPORT void soundio_instream_destroy(struct SoundIoInStream *instream);
 

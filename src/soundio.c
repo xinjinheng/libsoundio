@@ -194,6 +194,7 @@ struct SoundIo *soundio_create(void) {
     if (!si)
         return NULL;
     struct SoundIo *soundio = &si->pub;
+    soundio->ref_count = 1;
     soundio->on_devices_change = do_nothing_cb;
     soundio->on_backend_disconnect = default_backend_disconnect_cb;
     soundio->on_events_signal = do_nothing_cb;
@@ -419,6 +420,45 @@ void soundio_device_unref(struct SoundIoDevice *device) {
     }
 }
 
+void soundio_ref(struct SoundIo *soundio) {
+    assert(soundio);
+    soundio->ref_count += 1;
+}
+
+void soundio_unref(struct SoundIo *soundio) {
+    assert(soundio);
+    soundio->ref_count -= 1;
+    if (soundio->ref_count == 0) {
+        soundio_destroy(soundio);
+    }
+}
+
+void soundio_outstream_ref(struct SoundIoOutStream *outstream) {
+    assert(outstream);
+    outstream->ref_count += 1;
+}
+
+void soundio_outstream_unref(struct SoundIoOutStream *outstream) {
+    assert(outstream);
+    outstream->ref_count -= 1;
+    if (outstream->ref_count == 0) {
+        soundio_outstream_destroy(outstream);
+    }
+}
+
+void soundio_instream_ref(struct SoundIoInStream *instream) {
+    assert(instream);
+    instream->ref_count += 1;
+}
+
+void soundio_instream_unref(struct SoundIoInStream *instream) {
+    assert(instream);
+    instream->ref_count -= 1;
+    if (instream->ref_count == 0) {
+        soundio_instream_destroy(instream);
+    }
+}
+
 void soundio_device_ref(struct SoundIoDevice *device) {
     assert(device);
     device->ref_count += 1;
@@ -458,10 +498,13 @@ int soundio_outstream_end_write(struct SoundIoOutStream *outstream) {
 }
 
 static void default_outstream_error_callback(struct SoundIoOutStream *os, int err) {
+    if (!os) return;
     soundio_panic("libsoundio: %s", soundio_strerror(err));
 }
 
-static void default_underflow_callback(struct SoundIoOutStream *outstream) { }
+static void default_underflow_callback(struct SoundIoOutStream *outstream) {
+    if (!outstream) return;
+}
 
 struct SoundIoOutStream *soundio_outstream_create(struct SoundIoDevice *device) {
     struct SoundIoOutStreamPrivate *os = ALLOCATE(struct SoundIoOutStreamPrivate, 1);
@@ -472,6 +515,7 @@ struct SoundIoOutStream *soundio_outstream_create(struct SoundIoDevice *device) 
     if (!device)
         return NULL;
 
+    outstream->ref_count = 1;
     outstream->device = device;
     soundio_device_ref(device);
 
@@ -569,10 +613,13 @@ int soundio_outstream_set_volume(struct SoundIoOutStream *outstream, double volu
 }
 
 static void default_instream_error_callback(struct SoundIoInStream *is, int err) {
+    if (!is) return;
     soundio_panic("libsoundio: %s", soundio_strerror(err));
 }
 
-static void default_overflow_callback(struct SoundIoInStream *instream) { }
+static void default_overflow_callback(struct SoundIoInStream *instream) {
+    if (!instream) return;
+}
 
 struct SoundIoInStream *soundio_instream_create(struct SoundIoDevice *device) {
     struct SoundIoInStreamPrivate *is = ALLOCATE(struct SoundIoInStreamPrivate, 1);
@@ -583,6 +630,7 @@ struct SoundIoInStream *soundio_instream_create(struct SoundIoDevice *device) {
     if (!device)
         return NULL;
 
+    instream->ref_count = 1;
     instream->device = device;
     soundio_device_ref(device);
 

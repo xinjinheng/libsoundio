@@ -12,6 +12,7 @@
 #include <string.h>
 #include <assert.h>
 #include <stdbool.h>
+#include <time.h>
 
 #define ALLOCATE_NONZERO(Type, count) ((Type*)malloc((count) * sizeof(Type)))
 
@@ -59,6 +60,29 @@ static inline double soundio_double_max(double a, double b) {
 static inline double soundio_double_clamp(double min_value, double value, double max_value) {
     return soundio_double_max(soundio_double_min(value, max_value), min_value);
 }
+
+// 日志级别枚举
+enum SoundIoLogLevel {
+    SoundIoLogLevelDebug,
+    SoundIoLogLevelInfo,
+    SoundIoLogLevelWarn,
+    SoundIoLogLevelError,
+    SoundIoLogLevelFatal,
+};
+
+// 设置日志级别
+void soundio_set_log_level(enum SoundIoLogLevel level);
+
+// 获取当前日志级别
+enum SoundIoLogLevel soundio_get_log_level();
+
+// 日志输出函数
+void soundio_log(enum SoundIoLogLevel level, const char *module, const char *format, ...)
+    SOUNDIO_ATTR_FORMAT(printf, 3, 4);
+
+// 错误处理函数，返回错误码并记录日志
+int soundio_error(enum SoundIoError err, const char *module, const char *location, const char *format, ...)
+    SOUNDIO_ATTR_FORMAT(printf, 4, 5);
 
 SOUNDIO_ATTR_NORETURN
 void soundio_panic(const char *format, ...)

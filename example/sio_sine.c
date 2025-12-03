@@ -210,8 +210,10 @@ int main(int argc, char **argv) {
 
     struct SoundIoOutStream *outstream = soundio_outstream_create(device);
     if (!outstream) {
-        fprintf(stderr, "out of memory\n");
-        return 1;
+        fprintf(stderr, "Failed to create output stream: out of memory\n");
+        soundio_device_unref(device);
+        soundio_destroy(soundio);
+        return SoundIoErrorNoMem;
     }
 
     outstream->write_callback = write_callback;
@@ -234,12 +236,18 @@ int main(int argc, char **argv) {
         write_sample = write_sample_s16ne;
     } else {
         fprintf(stderr, "No suitable device format available.\n");
-        return 1;
+        soundio_outstream_destroy(outstream);
+        soundio_device_unref(device);
+        soundio_destroy(soundio);
+        return SoundIoErrorIncompatibleDevice;
     }
 
     if ((err = soundio_outstream_open(outstream))) {
-        fprintf(stderr, "unable to open device: %s", soundio_strerror(err));
-        return 1;
+        fprintf(stderr, "Unable to open device: %s\n", soundio_strerror(err));
+        soundio_outstream_destroy(outstream);
+        soundio_device_unref(device);
+        soundio_destroy(soundio);
+        return err;
     }
 
     fprintf(stderr, "Software latency: %f\n", outstream->software_latency);
@@ -254,25 +262,44 @@ int main(int argc, char **argv) {
         fprintf(stderr, "unable to set channel layout: %s\n", soundio_strerror(outstream->layout_error));
 
     if ((err = soundio_outstream_start(outstream))) {
-        fprintf(stderr, "unable to start device: %s\n", soundio_strerror(err));
-        return 1;
+        fprintf(stderr, "Unable to start device: %s\n", soundio_strerror(err));
+        soundio_outstream_destroy(outstream);
+        soundio_device_unref(device);
+        soundio_destroy(soundio);
+        return err;
     }
 
     for (;;) {
-        soundio_flush_events(soundio);
+        err = soundio_flush_events(soundio);
+        if (err) {
+            fprintf(stderr, "Failed to flush events: %s\n", soundio_strerror(err));
+            break;
+        }
         int c = getc(stdin);
         if (c == 'p') {
-            fprintf(stderr, "pausing result: %s\n",
-                    soundio_strerror(soundio_outstream_pause(outstream, true)));
+            int pause_err = soundio_outstream_pause(outstream, true);
+            fprintf(stderr, "pausing result: %s\n", soundio_strerror(pause_err));
+            if (pause_err) {
+                err = pause_err;
+                break;
+            }
         } else if (c == 'P') {
             want_pause = true;
         } else if (c == 'u') {
             want_pause = false;
-            fprintf(stderr, "unpausing result: %s\n",
-                    soundio_strerror(soundio_outstream_pause(outstream, false)));
+            int unpause_err = soundio_outstream_pause(outstream, false);
+            fprintf(stderr, "unpausing result: %s\n", soundio_strerror(unpause_err));
+            if (unpause_err) {
+                err = unpause_err;
+                break;
+            }
         } else if (c == 'c') {
-            fprintf(stderr, "clear buffer result: %s\n",
-                    soundio_strerror(soundio_outstream_clear_buffer(outstream)));
+            int clear_err = soundio_outstream_clear_buffer(outstream);
+            fprintf(stderr, "clear buffer result: %s\n", soundio_strerror(clear_err));
+            if (clear_err) {
+                err = clear_err;
+                break;
+            }
         } else if (c == 'q') {
             break;
         } else if (c == '\r' || c == '\n') {
@@ -282,8 +309,9 @@ int main(int argc, char **argv) {
         }
     }
 
+    // 清理资源
     soundio_outstream_destroy(outstream);
     soundio_device_unref(device);
     soundio_destroy(soundio);
-    return 0;
+    return err;
 }

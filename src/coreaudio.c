@@ -885,7 +885,7 @@ static OSStatus on_outstream_device_overload(AudioObjectID in_object_id, UInt32 
 {
     struct SoundIoOutStreamPrivate *os = (struct SoundIoOutStreamPrivate *)in_client_data;
     struct SoundIoOutStream *outstream = &os->pub;
-    outstream->underflow_callback(outstream);
+    if (outstream && outstream->underflow_callback) outstream->underflow_callback(outstream);
     return noErr;
 }
 
@@ -921,7 +921,7 @@ static OSStatus write_callback_ca(void *userdata, AudioUnitRenderActionFlags *io
     osca->io_data = io_data;
     osca->buffer_index = 0;
     osca->frames_left = in_number_frames;
-    outstream->write_callback(outstream, osca->frames_left, osca->frames_left);
+    if (outstream && outstream->write_callback) outstream->write_callback(outstream, osca->frames_left, osca->frames_left);
     osca->io_data = NULL;
 
     return noErr;
@@ -1142,7 +1142,7 @@ static OSStatus on_instream_device_overload(AudioObjectID in_object_id, UInt32 i
 {
     struct SoundIoInStreamPrivate *os = (struct SoundIoInStreamPrivate *)in_client_data;
     struct SoundIoInStream *instream = &os->pub;
-    instream->overflow_callback(instream);
+    if (instream && instream->overflow_callback) instream->overflow_callback(instream);
     return noErr;
 }
 
@@ -1186,7 +1186,7 @@ static OSStatus read_callback_ca(void *userdata, AudioUnitRenderActionFlags *io_
     if ((os_err = AudioUnitRender(isca->instance, io_action_flags, in_time_stamp,
         in_bus_number, in_number_frames, isca->buffer_list)))
     {
-        instream->error_callback(instream, SoundIoErrorStreaming);
+        if (instream && instream->error_callback) instream->error_callback(instream, SoundIoErrorStreaming);
         return noErr;
     }
 
@@ -1209,7 +1209,7 @@ static OSStatus read_callback_ca(void *userdata, AudioUnitRenderActionFlags *io_
     }
 
     isca->frames_left = in_number_frames;
-    instream->read_callback(instream, isca->frames_left, isca->frames_left);
+    if (instream && instream->read_callback) instream->read_callback(instream, isca->frames_left, isca->frames_left);
 
     return noErr;
 }
